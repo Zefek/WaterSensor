@@ -32,7 +32,7 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v7
       
-      - uses: zefek/GithubActions/Actions/deployConfig@c1f224d631f3986512d101d3bba268f26d8a5aa3
+      - uses: zefek/GithubActions/Actions/deployConfig@4cdb1b7ffa6e107e82e440c1a1a419a6c09287c4
         with:
           repo:   ${{ env.REPO }} 
           dest:   ${{ runner.temp }}\secrets
