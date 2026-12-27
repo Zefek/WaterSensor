@@ -1,9 +1,12 @@
+import contextlib
 import functools
 import json
+import logging
 import math
 import os
 import secrets
 import ssl
+import sys
 import threading
 import time
 
@@ -12,9 +15,12 @@ import config_secret
 import cv2
 import numpy as np
 import pika
+import pika.exceptions
 from PIL import Image
 from tensorflow.keras.models import load_model
 from tensorflow.keras.utils import img_to_array
+
+logger = logging.getLogger(__name__)
 
 model = load_model(config.MODEL_PATH)
 imageFolder = config.IMAGE_FOLDER
@@ -222,22 +228,22 @@ def publish_and_ack(channel, delivery_tag, routing_key, message):
             return
         channel.basic_publish(exchange=config.EXCHANGE, routing_key=routing_key, body=message)
         channel.basic_ack(delivery_tag=delivery_tag)
-    except Exception as ex:
+    except pika.exceptions.AMQPError as ex:
         print(f"Publikace/ACK selhaly, zpráva se doručí znovu: {ex}")
 
 def reject(channel, delivery_tag):
     try:
         if channel.is_open:
             channel.basic_nack(delivery_tag=delivery_tag, requeue=False)
-    except Exception as ex:
+    except pika.exceptions.AMQPError as ex:
         print(f"NACK selhal: {ex}")
 
 def process_message(connection, channel, delivery_tag, body):
     try:
         routing_key, message = build_result(body)
         finish = functools.partial(publish_and_ack, channel, delivery_tag, routing_key, message)
-    except Exception as ex:
-        print(f"Chyba při zpracování zprávy, bude zahozena: {ex}")
+    except Exception:
+        logger.exception("Chyba při zpracování zprávy, bude zahozena")
         finish = functools.partial(reject, channel, delivery_tag)
     connection.add_callback_threadsafe(finish)
 
@@ -272,6 +278,10 @@ def build_connection_parameters():
     )
 
 def main():
+    logging.basicConfig(
+        stream=sys.stdout,
+        format="%(asctime)s %(levelname)s %(name)s: %(message)s",
+    )
     reconnect_delay = 1
     while True:
         connection = None
@@ -299,14 +309,12 @@ def main():
                 pika.exceptions.ConnectionClosedByBroker,
                 pika.exceptions.ChannelClosedByBroker) as ex:
             print(f"Spojení s RabbitMQ přerušeno: {ex}")
-        except Exception as ex:
-            print(f"Neočekávaná chyba spojení: {ex}")
+        except Exception:
+            logger.exception("Neočekávaná chyba")
         finally:
-            try:
+            with contextlib.suppress(pika.exceptions.AMQPError, OSError):
                 if connection is not None and connection.is_open:
                     connection.close()
-            except Exception:
-                pass
         wait = min(reconnect_delay, 300) + secrets.randbelow(1000) / 1000.0
         print(f"Nový pokus o připojení za {wait:.1f} s...")
         time.sleep(wait)
