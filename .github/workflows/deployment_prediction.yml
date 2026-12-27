@@ -13,45 +13,29 @@ permissions:
   contents: read
 
 jobs:
-  deployment:
-    runs-on: [self-hosted, python]
-    environment: Home
-    env:
-      REPO: ${{ vars.REPO }}
-      TARGET_PATH: ${{ vars.TARGET_PATH }}
-      SERVICE_NAME: ${{ vars.SERVICE_NAME }}
+  package:
+    runs-on: ubuntu-latest
     steps:
-
-      - name: Kontrola vstupů
-        shell: powershell
-        run: |
-          if (-not $env:SERVICE_NAME) { throw 'Chybí proměnná prostředí SERVICE_NAME (vars.SERVICE_NAME).' }
-          if (-not $env:TARGET_PATH)  { throw 'Chybí proměnná prostředí TARGET_PATH (vars.TARGET_PATH).' }
-          if (-not $env:REPO)         { throw 'Chybí proměnná prostředí REPO (vars.REPO).' }
-
       - name: Checkout repository
         uses: actions/checkout@v7
-      
-      - uses: zefek/GithubActions/Actions/deployConfig@c1f224d631f3986512d101d3bba268f26d8a5aa3
+
+      - name: Nahrání artefaktu
+        uses: actions/upload-artifact@v7
         with:
-          repo:   ${{ env.REPO }} 
-          dest:   ${{ runner.temp }}\secrets
-          device: Odecty_Python
-          outdir: ${{ env.TARGET_PATH }}
+          name: WaterSensorPrediction
+          path: src/Recognition/
+          if-no-files-found: error
 
-      - name: Kopírování souborů
-        shell: powershell
-        env:
-          TARGET_PATH: ${{ vars.TARGET_PATH }}
-        run: |
-          $ErrorActionPreference = 'Stop'
-          if (-not (Test-Path $env:TARGET_PATH)) {
-            New-Item -ItemType Directory -Path $env:TARGET_PATH -Force | Out-Null
-          }
-          Copy-Item -Path "$env:GITHUB_WORKSPACE\src\Recognition\*" -Destination $env:TARGET_PATH -Recurse -Force
-
-      - name: Restart služby
-        shell: powershell
-        run: |
-          Restart-Service -Name $env:SERVICE_NAME -Force
-          (Get-Service -Name $env:SERVICE_NAME).WaitForStatus('Running', '00:01:00')
+  deployment:
+    needs: package
+    permissions:
+      contents: read
+      actions: read
+      deployments: write
+    uses: Zefek/GithubActions/.github/workflows/windows-service-deploy.yml@4cdb1b7ffa6e107e82e440c1a1a419a6c09287c4
+    with:
+      environment:     ${{ inputs.environment }}
+      artifact_run_id: ${{ github.run_id }}
+      artifact_name:   WaterSensorPrediction
+      device_name:     Odecty_Python
+      runner_label:    python
